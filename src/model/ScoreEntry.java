@@ -1,22 +1,23 @@
-
 package model;
-
 
 public class ScoreEntry {
     private String playerName;
     private String planetName;
+    private int correctCount;
+    private int wrongCount;
     private int score;
-    private int remainingMoves;
 
-    public ScoreEntry(String playerName, String planetName, int score, int remainingMoves) {
+    public ScoreEntry(String playerName, String planetName, int correctCount, int wrongCount, int score) {
         this.playerName = playerName;
         this.planetName = planetName;
+        this.correctCount = correctCount;
+        this.wrongCount = wrongCount;
         this.score = score;
-        this.remainingMoves = remainingMoves;
     }
 
     public String getPlayerName() { return playerName; }
     public String getPlanetName() { return planetName; }
+    public int getCorrectCount() { return correctCount; }
+    public int getWrongCount() { return wrongCount; }
     public int getScore() { return score; }
-    public int getRemainingMoves() { return remainingMoves; }
 }

@@ -1,7 +1,4 @@
-
 package model;
-
-
 public class OperationStats {
     private int addCount;
     private int subCount;

@@ -42,8 +42,6 @@ public abstract class MathBlock {
 
         g2d.setColor(fillColor);
         g2d.fillRoundRect(ix, iy, w, h, 10, 10);
-
-        // Üst parlama efekti
         g2d.setColor(new Color(255, 255, 255, 70));
         g2d.fillRoundRect(ix + 3, iy + 3, w - 6, h / 2 - 2, 8, 8);
 

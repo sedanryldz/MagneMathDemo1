@@ -1,0 +1,22 @@
+zhbeyzo;Moon;2100;0
+zs;Mars;1250;0
+hande yener;Moon;5250;0
+zs2;Saturn;2750;0
+zhb;Moon;1510;0
+Captain;Mars;5060;0
+taylor swift;Moon;3800;0
+zhbeyzo;Saturn;9;1;2660
+seda;Moon;16;0;5140
+lab;Neptune;15;0;6450
+Captain;Moon;9;1;2200
+esra;Moon;24;0;9090
+seda2;Neptune;12;1;4440
+Captain;Moon;12;0;3650
+Captain;Moon;15;0;3760
+Captain;Moon;9;0;3740
+Captain;Moon;8;0;2390
+Captain;Moon;19;0;5800
+Captain;Moon;24;0;6100
+Captain;Mars;11;1;3750
+Captain;Moon;11;0;5040
+Captain;Moon;21;0;7010

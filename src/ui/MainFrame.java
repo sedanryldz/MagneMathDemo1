@@ -1,20 +1,17 @@
-
-
-
-
 package ui;
-
 
 import db.DatabaseManager;
 import engine.GameEngine;
 import model.PlanetConfig;
 import model.ScoreEntry;
 import util.GameConstants;
+import util.SpaceArtRenderer;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.List;
 
-public class MainFrame extends JFrame{
+public class MainFrame extends JFrame {
     private final CardLayout cardLayout;
     private final JPanel mainContainer;
     private final DatabaseManager dbManager;
@@ -24,6 +21,7 @@ public class MainFrame extends JFrame{
 
     public MainFrame() {
         setTitle("MagneMath - AstroPop Arithmetic Arcade");
+        setIconImage(SpaceArtRenderer.createAppIcon());
         setSize(GameConstants.WINDOW_WIDTH, GameConstants.WINDOW_HEIGHT);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
@@ -57,27 +55,31 @@ public class MainFrame extends JFrame{
     }
 
     public void showLeaderboard() {
-        summaryPanel.updateSummary("LİDERLİK TABLOSU", null, null, dbManager.getTopScores(10));
+        List<ScoreEntry> allScores = dbManager.getAllScores();
+        summaryPanel.updateSummary("GALACTIC LEADERBOARD", null, null, allScores, dbManager.isLastFetchOnline());
         showScreen("SUMMARY");
     }
 
     public void onMissionEnded(boolean victory, GameEngine engine) {
-        String title = victory ? "GÖREV TAMAMLANDI!" : "OYUN BİTTİ (GAME OVER)";
-        String playerName = JOptionPane.showInputDialog(this, title + "\nSkorunuz: " + engine.getScore() + "\nAdınızı girin:", "Kaptan");
+        String title = victory ? "MISSION COMPLETE!" : "GAME OVER";
+        String suggestedName = dbManager.getNextCaptainName();
+        String playerName = JOptionPane.showInputDialog(this, title + "\nYour Score: " + engine.getScore() + "\nEnter your name:", suggestedName);
         if (playerName == null || playerName.trim().isEmpty()) {
-            playerName = "Kaptan";
+            playerName = suggestedName;
         }
 
         ScoreEntry entry = new ScoreEntry(
                 playerName.trim(),
                 engine.getCurrentPlanet().getName(),
-                engine.getScore(),
-                engine.getRemainingMoves()
+                engine.getCorrectOperations(),
+                engine.getWrongOperations(),
+                engine.getScore()
         );
         dbManager.saveScore(entry);
         dbManager.updateOperationStats(engine.getSessionStats());
 
-        summaryPanel.updateSummary(title, entry, engine.getSessionStats(), dbManager.getTopScores(10));
+        List<ScoreEntry> allScores = dbManager.getAllScores();
+        summaryPanel.updateSummary(title, entry, engine.getSessionStats(), allScores, dbManager.isLastFetchOnline());
         showScreen("SUMMARY");
     }
 }

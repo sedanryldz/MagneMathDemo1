@@ -1,131 +1,359 @@
-
 package db;
 
 import model.OperationStats;
 import model.PlanetConfig;
 import model.ScoreEntry;
 
-import java.sql.*;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class DatabaseManager {
-    private static final String DB_URL = "jdbc:sqlite:magnemath.db";
-    private Connection connection;
-    private boolean dbAvailable = false;
+    private static final String FIREBASE_DB_URL = "https://magnemath-130117-default-rtdb.europe-west1.firebasedatabase.app";
+    private static final String DATA_DIR = System.getProperty("user.home") + File.separator + ".magnemath";
+    private static final String PLANETS_FILE = DATA_DIR + File.separator + "planets.txt";
+    private static final String SCORES_FILE = DATA_DIR + File.separator + "scores.txt";
+    private static final String STATS_FILE = DATA_DIR + File.separator + "operation_stats.txt";
+
+    private boolean lastFetchOnline = false;
 
     public DatabaseManager() {
-        try {
-            Class.forName("org.sqlite.JDBC");
-            connection = DriverManager.getConnection(DB_URL);
-            dbAvailable = true;
-            initializeTables();
-        } catch (Exception e) {
-            System.err.println("SQLite JDBC sürücüsü bulunamadı, varsayılan ayarlar kullanılacak: " + e.getMessage());
-            dbAvailable = false;
-        }
+        initializeFiles();
     }
 
-    private void initializeTables() throws SQLException {
-        try (Statement stmt = connection.createStatement()) {
-            stmt.execute("CREATE TABLE IF NOT EXISTS planets (" +
-                    "id INTEGER PRIMARY KEY, name TEXT, columns INTEGER, total_blocks INTEGER, " +
-                    "move_limit INTEGER, allowed_operators TEXT, min_num INTEGER, max_num INTEGER, " +
-                    "descent_speed REAL, ice_rate REAL, bomb_rate REAL, joker_rate REAL)");
+    private void initializeFiles() {
+        File dir = new File(DATA_DIR);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
 
-            stmt.execute("CREATE TABLE IF NOT EXISTS leaderboard (" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, player_name TEXT, planet_name TEXT, " +
-                    "score INTEGER, remaining_moves INTEGER, played_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
-
-            stmt.execute("CREATE TABLE IF NOT EXISTS operation_stats (" +
-                    "id INTEGER PRIMARY KEY CHECK (id = 1), add_cnt INTEGER, sub_cnt INTEGER, mul_cnt INTEGER, div_cnt INTEGER)");
-
-            ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM planets");
-            if (rs.next() && rs.getInt(1) == 0) {
-                seedPlanets(stmt);
+        File planetFile = new File(PLANETS_FILE);
+        if (!planetFile.exists()) {
+            try (BufferedWriter bw = new BufferedWriter(new FileWriter(planetFile))) {
+                bw.write("1;Moon;6;18;90;+;1;9;0.0;0.05;0.08;0.08\n");
+                bw.write("2;Mars;6;18;100;+-;1;12;0.0;0.12;0.10;0.06\n");
+                bw.write("3;Saturn;7;21;110;+-*;1;12;0.0;0.18;0.10;0.05\n");
+                bw.write("4;Neptune;7;21;120;+-*/;1;15;0.0;0.22;0.12;0.05\n");
+            } catch (IOException e) {
+                e.printStackTrace();
             }
-            stmt.execute("INSERT OR IGNORE INTO operation_stats (id, add_cnt, sub_cnt, mul_cnt, div_cnt) VALUES (1, 0, 0, 0, 0)");
         }
-    }
 
-    private void seedPlanets(Statement stmt) throws SQLException {
-        stmt.execute("INSERT INTO planets VALUES (1, 'Moon', 6, 18, 12, '+-', 1, 9, 0.12, 0.05, 0.08, 0.08)");
-        stmt.execute("INSERT INTO planets VALUES (2, 'Mars', 6, 24, 10, '+-*', 1, 12, 0.18, 0.12, 0.10, 0.06)");
-        stmt.execute("INSERT INTO planets VALUES (3, 'Saturn', 7, 30, 9, '+-*/', -5, 15, 0.24, 0.18, 0.10, 0.05)");
-        stmt.execute("INSERT INTO planets VALUES (4, 'Neptune', 7, 36, 8, '+-*/', -9, 20, 0.30, 0.22, 0.12, 0.05)");
+        File scoreFile = new File(SCORES_FILE);
+        if (!scoreFile.exists()) {
+            try {
+                scoreFile.createNewFile();
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        }
+
+        File statsFile = new File(STATS_FILE);
+        if (!statsFile.exists()) {
+            try (BufferedWriter bw = new BufferedWriter(new FileWriter(statsFile))) {
+                bw.write("0;0;0;0\n");
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        }
     }
 
     public List<PlanetConfig> getAllPlanets() {
         List<PlanetConfig> list = new ArrayList<>();
-        if (dbAvailable) {
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery("SELECT * FROM planets ORDER BY id ASC")) {
-                while (rs.next()) {
-                    list.add(new PlanetConfig(
-                            rs.getInt("id"), rs.getString("name"), rs.getInt("columns"),
-                            rs.getInt("total_blocks"), rs.getInt("move_limit"), rs.getString("allowed_operators"),
-                            rs.getInt("min_num"), rs.getInt("max_num"), rs.getDouble("descent_speed"),
-                            rs.getDouble("ice_rate"), rs.getDouble("bomb_rate"), rs.getDouble("joker_rate")
-                    ));
-                }
-                return list;
-            } catch (SQLException e) {
-                e.printStackTrace();
+        try (BufferedReader br = new BufferedReader(new FileReader(PLANETS_FILE))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] p = line.split(";");
+                list.add(new PlanetConfig(
+                        Integer.parseInt(p[0]),
+                        p[1],
+                        Integer.parseInt(p[2]),
+                        Integer.parseInt(p[3]),
+                        Integer.parseInt(p[4]),
+                        p[5],
+                        Integer.parseInt(p[6]),
+                        Integer.parseInt(p[7]),
+                        Double.parseDouble(p[8]),
+                        Double.parseDouble(p[9]),
+                        Double.parseDouble(p[10]),
+                        Double.parseDouble(p[11])
+                ));
             }
+        } catch (Exception e) {
+            e.printStackTrace();
         }
-        // Fallback (JDBC eklenmediyse demo yine de çalışır)
-        list.add(new PlanetConfig(1, "Moon", 6, 18, 12, "+-", 1, 9, 0.12, 0.05, 0.08, 0.08));
-        list.add(new PlanetConfig(2, "Mars", 6, 24, 10, "+-*", 1, 12, 0.18, 0.12, 0.10, 0.06));
-        list.add(new PlanetConfig(3, "Saturn", 7, 30, 9, "+-*/", -5, 15, 0.24, 0.18, 0.10, 0.05));
-        list.add(new PlanetConfig(4, "Neptune", 7, 36, 8, "+-*/", -9, 20, 0.30, 0.22, 0.12, 0.05));
         return list;
     }
 
+    public String getNextCaptainName() {
+        List<ScoreEntry> scores = getAllScores();
+        return "Captain #" + computeNextCaptainNumber(scores);
+    }
+
     public void saveScore(ScoreEntry entry) {
-        if (!dbAvailable) return;
-        String sql = "INSERT INTO leaderboard (player_name, planet_name, score, remaining_moves) VALUES (?, ?, ?, ?)";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setString(1, entry.getPlayerName());
-            ps.setString(2, entry.getPlanetName());
-            ps.setInt(3, entry.getScore());
-            ps.setInt(4, entry.getRemainingMoves());
-            ps.executeUpdate();
-        } catch (SQLException e) {
+        List<ScoreEntry> existingScores = fetchScoresFromFirebase();
+        if (existingScores == null) {
+            existingScores = getLocalScores();
+        }
+        String cleanName = resolvePlayerName(entry.getPlayerName(), existingScores);
+        saveScoreLocal(cleanName, entry);
+
+        String json = String.format(
+                "{\"player\":\"%s\",\"planet\":\"%s\",\"correct\":%d,\"wrong\":%d,\"score\":%d,\"createdAt\":%d}",
+                escapeJson(cleanName),
+                escapeJson(entry.getPlanetName()),
+                Math.max(0, entry.getCorrectCount()),
+                Math.max(0, entry.getWrongCount()),
+                Math.max(0, entry.getScore()),
+                System.currentTimeMillis()
+        );
+
+        try {
+            sendHttpRequest(FIREBASE_DB_URL + "/scores.json", "POST", json);
+        } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    public List<ScoreEntry> getTopScores(int limit) {
-        List<ScoreEntry> scores = new ArrayList<>();
-        if (!dbAvailable) return scores;
-        String sql = "SELECT player_name, planet_name, score, remaining_moves FROM leaderboard ORDER BY score DESC LIMIT ?";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, limit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                scores.add(new ScoreEntry(
-                        rs.getString("player_name"),
-                        rs.getString("planet_name"),
-                        rs.getInt("score"),
-                        rs.getInt("remaining_moves")
-                ));
-            }
-        } catch (SQLException e) {
+    private void saveScoreLocal(String cleanName, ScoreEntry entry) {
+        try (BufferedWriter bw = new BufferedWriter(new FileWriter(SCORES_FILE, true))) {
+            String safeName = cleanName.replace(";", " ");
+            bw.write(safeName + ";" + entry.getPlanetName() + ";" +
+                    entry.getCorrectCount() + ";" + entry.getWrongCount() + ";" + entry.getScore());
+            bw.newLine();
+        } catch (IOException e) {
             e.printStackTrace();
         }
+    }
+
+    public List<ScoreEntry> getAllScores() {
+        List<ScoreEntry> onlineScores = fetchScoresFromFirebase();
+        if (onlineScores != null) {
+            lastFetchOnline = true;
+            onlineScores.sort(Comparator.comparingInt(ScoreEntry::getScore).reversed());
+            return onlineScores;
+        }
+        lastFetchOnline = false;
+        return getLocalScores();
+    }
+
+    public List<ScoreEntry> getTopScores(int limit) {
+        List<ScoreEntry> all = getAllScores();
+        if (all.size() > limit) {
+            return new ArrayList<>(all.subList(0, limit));
+        }
+        return all;
+    }
+
+    public boolean isLastFetchOnline() {
+        return lastFetchOnline;
+    }
+
+    private List<ScoreEntry> fetchScoresFromFirebase() {
+        try {
+            String response = sendHttpRequest(FIREBASE_DB_URL + "/scores.json", "GET", null);
+            if (response == null || response.trim().equals("null") || response.trim().isEmpty()) {
+                return new ArrayList<>();
+            }
+
+            List<ScoreEntry> list = new ArrayList<>();
+            Pattern objPattern = Pattern.compile("\\{[^{}]*\\}");
+            Matcher objMatcher = objPattern.matcher(response);
+
+            while (objMatcher.find()) {
+                String item = objMatcher.group();
+                String player = extractJsonString(item, "player");
+                String planet = extractJsonString(item, "planet");
+                int correct = extractJsonInt(item, "correct");
+                int wrong = extractJsonInt(item, "wrong");
+                int score = extractJsonInt(item, "score");
+
+                if (player != null && planet != null) {
+                    list.add(new ScoreEntry(player, planet, correct, wrong, score));
+                }
+            }
+            return list;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+
+    private List<ScoreEntry> getLocalScores() {
+        List<ScoreEntry> scores = new ArrayList<>();
+        try (BufferedReader br = new BufferedReader(new FileReader(SCORES_FILE))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] p = line.split(";");
+                if (p.length >= 5) {
+                    scores.add(new ScoreEntry(
+                            p[0],
+                            p[1],
+                            Integer.parseInt(p[2]),
+                            Integer.parseInt(p[3]),
+                            Integer.parseInt(p[4])
+                    ));
+                } else if (p.length == 4) {
+                    scores.add(new ScoreEntry(
+                            p[0],
+                            p[1],
+                            0,
+                            0,
+                            Integer.parseInt(p[2])
+                    ));
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        scores.sort(Comparator.comparingInt(ScoreEntry::getScore).reversed());
         return scores;
     }
 
     public void updateOperationStats(OperationStats stats) {
-        if (!dbAvailable) return;
-        String sql = "UPDATE operation_stats SET add_cnt = add_cnt + ?, sub_cnt = sub_cnt + ?, mul_cnt = mul_cnt + ?, div_cnt = div_cnt + ? WHERE id = 1";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, stats.getAddCount());
-            ps.setInt(2, stats.getSubCount());
-            ps.setInt(3, stats.getMulCount());
-            ps.setInt(4, stats.getDivCount());
-            ps.executeUpdate();
-        } catch (SQLException e) {
+        int add = 0, sub = 0, mul = 0, div = 0;
+        try (BufferedReader br = new BufferedReader(new FileReader(STATS_FILE))) {
+            String line = br.readLine();
+            if (line != null && !line.trim().isEmpty()) {
+                String[] p = line.split(";");
+                add = Integer.parseInt(p[0]);
+                sub = Integer.parseInt(p[1]);
+                mul = Integer.parseInt(p[2]);
+                div = Integer.parseInt(p[3]);
+            }
+        } catch (Exception ignored) {}
+
+        add += stats.getAddCount();
+        sub += stats.getSubCount();
+        mul += stats.getMulCount();
+        div += stats.getDivCount();
+
+        try (BufferedWriter bw = new BufferedWriter(new FileWriter(STATS_FILE))) {
+            bw.write(add + ";" + sub + ";" + mul + ";" + div);
+            bw.newLine();
+        } catch (IOException e) {
             e.printStackTrace();
         }
+
+        try {
+            String existing = sendHttpRequest(FIREBASE_DB_URL + "/operation_stats.json", "GET", null);
+            int rAdd = stats.getAddCount();
+            int rSub = stats.getSubCount();
+            int rMul = stats.getMulCount();
+            int rDiv = stats.getDivCount();
+
+            if (existing != null && !existing.trim().equals("null")) {
+                rAdd += extractJsonInt(existing, "add");
+                rSub += extractJsonInt(existing, "sub");
+                rMul += extractJsonInt(existing, "mul");
+                rDiv += extractJsonInt(existing, "div");
+            }
+
+            String payload = String.format("{\"add\":%d,\"sub\":%d,\"mul\":%d,\"div\":%d}", rAdd, rSub, rMul, rDiv);
+            sendHttpRequest(FIREBASE_DB_URL + "/operation_stats.json", "PUT", payload);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private String sendHttpRequest(String urlStr, String method, String jsonBody) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        conn.setRequestProperty("Accept", "application/json");
+
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
+        int status = conn.getResponseCode();
+        InputStream is = (status >= 200 && status < 300) ? conn.getInputStream() : conn.getErrorStream();
+        if (is == null) return null;
+
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line);
+            }
+        }
+        conn.disconnect();
+        if (status < 200 || status >= 300) {
+            throw new IOException("HTTP " + status + ": " + sb);
+        }
+        return sb.toString();
+    }
+
+    private int computeNextCaptainNumber(List<ScoreEntry> scoresList) {
+        int maxNum = 0;
+        Pattern p = Pattern.compile("^captain\\s*#(\\d+)$", Pattern.CASE_INSENSITIVE);
+        for (ScoreEntry item : scoresList) {
+            if (item == null || item.getPlayerName() == null) continue;
+            Matcher m = p.matcher(item.getPlayerName().trim());
+            if (m.matches()) {
+                int num = Integer.parseInt(m.group(1));
+                if (num > maxNum) {
+                    maxNum = num;
+                }
+            }
+        }
+        return maxNum + 1;
+    }
+
+    private String resolvePlayerName(String rawName, List<ScoreEntry> scoresList) {
+        String cleaned = rawName == null ? "" : rawName.replace("{", "").replace("}", "").trim();
+        if (cleaned.length() > 20) {
+            cleaned = cleaned.substring(0, 20);
+        }
+        if (cleaned.isEmpty() || cleaned.equalsIgnoreCase("captain")) {
+            return "Captain #" + computeNextCaptainNumber(scoresList);
+        }
+        Matcher m = Pattern.compile("^captain\\s*#(\\d+)$", Pattern.CASE_INSENSITIVE).matcher(cleaned);
+        if (m.matches()) {
+            String normalized = "Captain #" + Integer.parseInt(m.group(1));
+            for (ScoreEntry item : scoresList) {
+                if (item != null && item.getPlayerName() != null && item.getPlayerName().trim().equalsIgnoreCase(normalized)) {
+                    return "Captain #" + computeNextCaptainNumber(scoresList);
+                }
+            }
+            return normalized;
+        }
+        return cleaned;
+    }
+
+    private String escapeJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private String extractJsonString(String json, String key) {
+        Pattern p = Pattern.compile("\"" + key + "\"\\s*:\\s*\"((?:\\\\\"|[^\"])*)\"");
+        Matcher m = p.matcher(json);
+        if (m.find()) {
+            return m.group(1).replace("\\\"", "\"").replace("\\\\", "\\");
+        }
+        return null;
+    }
+
+    private int extractJsonInt(String json, String key) {
+        Pattern p = Pattern.compile("\"" + key + "\"\\s*:\\s*(-?\\d+)");
+        Matcher m = p.matcher(json);
+        if (m.find()) {
+            return Integer.parseInt(m.group(1));
+        }
+        return 0;
     }
 }
